@@ -96,6 +96,8 @@ class Testing(Base):
 
 Mixins are settings classes too: `class Production(LoggingSettings, SentrySettings, Base)` composes them like any pydantic model.
 
+A computed setting needs the `@property`. An uppercase method without it would hand Django the method instead of its return value, so defining a settings class with one raises `ImproperlyConfigured`. That happens when the settings package is imported, for every class in it and not only the selected one, so a mistake in `Production` already shows up in development and CI. The same goes for a classmethod and for a plain function assigned to a `ClassVar`, which Python binds to the instance. For a setting that is itself a callable, use a `@staticmethod` or wrap the function: `HOOK: ClassVar[Callable[..., Any]] = staticmethod(my_hook)`.
+
 Two things to know when overriding a field in a subclass:
 
 - An override replaces the whole field definition, so repeat the `validation_alias` and the `CommaSeparatedList` annotation, otherwise the variable name or the list format silently changes.
@@ -224,9 +226,10 @@ The pytest header reports what was picked: `settings class: Testing (from ini)`.
 3. In `manage.py`, `wsgi.py` and `asgi.py`, import `execute_from_command_line`, `get_wsgi_application` and `get_asgi_application` from Django again instead of from `configurations`.
 4. Change the base class from `configurations.Configuration` to `DjangoSettings`, and mixins from plain classes to `DjangoSettings` subclasses.
 5. Add a type annotation to every attribute, and decide its kind: `values.Value(...)` becomes a pydantic field with the matching type, with `validation_alias` where `environ_name` or `environ_prefix` was used; everything else becomes a `ClassVar`. django-configurations only read the environment for explicit `values.Value` attributes, so the same set of settings stays tunable. Wrap secrets in `SecretStr`. `DatabaseURLValue` and the other URL values become a field plus a computed setting, see [URL-based settings](#url-based-settings).
-6. Turn `post_setup` classmethods into instance methods: `cls` becomes `self`.
-7. Replace `settings.CONFIGURATION`, which held a dotted path, with `settings.SETTINGS_CLASS`, which holds the class name.
-8. End the settings package with `setup(globals(), [...], default="Development")` and remove any `DJANGO_CONFIGURATION` fallback.
+6. Add `@property` to every uppercase method. django-configurations called such methods to compute the setting; here the class definition rejects them, because Django would receive the method itself.
+7. Turn `post_setup` classmethods into instance methods: `cls` becomes `self`.
+8. Replace `settings.CONFIGURATION`, which held a dotted path, with `settings.SETTINGS_CLASS`, which holds the class name.
+9. End the settings package with `setup(globals(), [...], default="Development")` and remove any `DJANGO_CONFIGURATION` fallback.
 
 How each `values` class translates. A `validation_alias` is the full variable name, so `environ_name="FOO"`, which django-configurations read from `DJANGO_FOO`, becomes `validation_alias="DJANGO_FOO"`.
 
