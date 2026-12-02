@@ -1,7 +1,10 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from typing import ClassVar
 
+import pytest
+from django.core.exceptions import ImproperlyConfigured
 from pydantic import Secret
 from pydantic import SecretBytes
 from pydantic import SecretStr
@@ -28,6 +31,23 @@ class Settings(DjangoSettings):
     @property
     def CREDENTIALS(self) -> tuple[Any, ...]:
         return (self.database_name, self.database_password, [self.SECRET_KEY])
+
+
+def allow_all(request: Any) -> bool:
+    return True
+
+
+class Handler:
+    pass
+
+
+class CallableSettings(DjangoSettings):
+    PERMISSION_CALLBACK: ClassVar[Callable[..., bool]] = staticmethod(allow_all)
+    HANDLER_CLASS: ClassVar[type[Handler]] = Handler
+
+    @staticmethod
+    def SHOW_TOOLBAR(request: Any) -> bool:
+        return False
 
 
 def test_exports_uppercase_attributes_of_all_three_kinds() -> None:
@@ -58,6 +78,24 @@ def test_unwraps_secrets_nested_in_containers() -> None:
     exported = django_settings(Settings(), "Settings")
     assert exported["DATABASES"] == {"default": {"NAME": "db", "PASSWORD": "db-secret"}}
     assert exported["CREDENTIALS"] == ("db", "db-secret", ["s3cret"])
+
+
+@pytest.mark.parametrize("method", [allow_all, classmethod(allow_all)])
+def test_rejects_uppercase_methods_attached_after_the_class_definition(method: Any) -> None:
+    class Patched(DjangoSettings):
+        DEBUG: ClassVar[bool] = True
+
+    # The definition-time check of DjangoSettings has already run, so only the export can catch this.
+    Patched.MIDDLEWARE = method  # type: ignore[attr-defined]
+    with pytest.raises(ImproperlyConfigured, match=r"^Selected\.MIDDLEWARE is a method.*@property.*@staticmethod"):
+        django_settings(Patched(), "Selected")
+
+
+def test_exports_static_methods_and_classes_as_callables() -> None:
+    exported = django_settings(CallableSettings(), "CallableSettings")
+    assert exported["PERMISSION_CALLBACK"] is allow_all
+    assert exported["HANDLER_CLASS"] is Handler
+    assert exported["SHOW_TOOLBAR"](None) is False
 
 
 def test_unwrap_secrets_leaves_other_values_untouched() -> None:
