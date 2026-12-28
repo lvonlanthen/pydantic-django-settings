@@ -1,3 +1,4 @@
+from collections import OrderedDict
 from typing import Any
 
 from pydantic import Secret
@@ -15,6 +16,8 @@ def unwrap_secrets(value: Any) -> Any:
     """Return the value with every pydantic secret replaced by its plain value, recursively through containers."""
     if isinstance(value, SECRET_TYPES):
         return value.get_secret_value()
+    if isinstance(value, OrderedDict):
+        return OrderedDict((key, unwrap_secrets(item)) for key, item in value.items())
     if isinstance(value, dict):
         return {key: unwrap_secrets(item) for key, item in value.items()}
     if isinstance(value, list):

@@ -1,3 +1,4 @@
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 from typing import ClassVar
@@ -58,6 +59,25 @@ def test_unwraps_secrets_nested_in_containers() -> None:
     exported = django_settings(Settings(), "Settings")
     assert exported["DATABASES"] == {"default": {"NAME": "db", "PASSWORD": "db-secret"}}
     assert exported["CREDENTIALS"] == ("db", "db-secret", ["s3cret"])
+
+
+def test_exports_ordered_dict_settings_without_losing_their_type() -> None:
+    class OrderedSettings(DjangoSettings):
+        FIELDSETS: ClassVar[OrderedDict[str, tuple[str, ...]]] = OrderedDict(
+            [("Users", ("NAME",)), ("Accounts", ("EMAIL",))]
+        )
+
+    fieldsets = django_settings(OrderedSettings(), "OrderedSettings")["FIELDSETS"]
+    assert isinstance(fieldsets, OrderedDict)
+    assert list(fieldsets.items()) == list(OrderedSettings.FIELDSETS.items())
+
+
+def test_unwraps_nested_ordered_dict_without_mutating_the_original() -> None:
+    original = OrderedDict([("second", SecretStr("two")), ("first", SecretStr("one"))])
+    result = unwrap_secrets({"items": original})["items"]
+    assert isinstance(result, OrderedDict)
+    assert list(result.items()) == [("second", "two"), ("first", "one")]
+    assert isinstance(original["second"], SecretStr)
 
 
 def test_unwrap_secrets_leaves_other_values_untouched() -> None:
